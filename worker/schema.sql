@@ -1,0 +1,13 @@
+CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY,email TEXT UNIQUE NOT NULL,password_hash TEXT NOT NULL,role TEXT DEFAULT 'user',created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS profiles(user_id TEXT PRIMARY KEY REFERENCES users(id),name TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS sessions(token_hash TEXT PRIMARY KEY,user_id TEXT REFERENCES users(id),expires_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS conversations(id TEXT PRIMARY KEY,user_id TEXT REFERENCES users(id),title TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP,updated_at TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS messages(id TEXT PRIMARY KEY,conversation_id TEXT REFERENCES conversations(id),role TEXT,content TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS usage(id TEXT PRIMARY KEY,user_id TEXT,day TEXT,minute TEXT,count INTEGER DEFAULT 0,UNIQUE(user_id,day,minute));
+CREATE TABLE IF NOT EXISTS provider_status(provider TEXT PRIMARY KEY,enabled INTEGER DEFAULT 1,last_error TEXT,updated_at TEXT);
+CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT);
+CREATE INDEX IF NOT EXISTS idx_conv_user ON conversations(user_id,updated_at);
+CREATE INDEX IF NOT EXISTS idx_msg_conv ON messages(conversation_id,created_at);
+CREATE INDEX IF NOT EXISTS idx_usage ON usage(user_id,day);
+INSERT OR IGNORE INTO settings VALUES('ai_kill_switch','0'),('daily_user_limit','10'),('minute_user_limit','3'),('daily_global_limit','100');
+INSERT OR IGNORE INTO provider_status(provider) VALUES('gemini'),('groq');
