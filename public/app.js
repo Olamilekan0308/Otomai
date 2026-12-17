@@ -23,7 +23,7 @@ $('#send').onsubmit=async e=>{e.preventDefault();const text=$('#input').value.tr
  if(state.used>=30){alert('Daily free beta limit reached (30/day). Try again tomorrow.');return}
  if(!active)$('#new').onclick(); const c=state.convs.find(x=>x.id==active);
  if(!c.msgs.length)c.title=text.slice(0,42); c.msgs.push({role:'user',text});$('#input').value='';save();render();show();
- c.msgs.push({role:'ai',text:'OTOM AI is thinking…'});save();render();show(); try{const d=await api('/api/chat',{message:text,conversationId:String(active)});c.msgs.pop();c.id=d.conversationId||c.id;active=c.id;c.msgs.push({role:'ai',text:d.reply});state.used=d.used??state.used+1}
+ c.msgs.push({role:'ai',text:'● ● ● typing…'});save();render();show(); try{const d=await api('/api/chat',{message:text,conversationId:String(active)});c.msgs.pop();c.id=d.conversationId||c.id;active=c.id;c.msgs.push({role:'ai',text:''});state.used=d.used??state.used+1;save();render();show();let i=0;const full=d.reply;const iv=setInterval(()=>{i+=4;c.msgs[c.msgs.length-1].text=full.slice(0,i);show();if(i>=full.length)clearInterval(iv)},12)}
  catch(err){c.msgs.pop();c.msgs.push({role:'ai',text:'⚠️ '+err.message});state.used++}
  save();render();show()};
 let mode='login';$('#toggle').onclick=()=>{mode=mode==='login'?'register':'login';$('#authTitle').textContent=mode==='login'?'Log in':'Create account'};

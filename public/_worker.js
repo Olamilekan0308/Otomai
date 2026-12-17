@@ -16,14 +16,14 @@ async function turnstile(env,token,ip){if(!env.TURNSTILE_SECRET)return true; // 
  const d=await r.json();if(!d.success)throw new Error('failed');return true}
 async function gemini(env,msg){if(!env.GEMINI_API_KEY)throw new Error('gemini_unconfigured');
  const model=env.GEMINI_MODEL||'gemini-4-hydrogen'; // verify free-tier eligibility before deploy
- const r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,{method:'POST',headers:{'content-type':'application/json','x-goog-api-key':env.GEMINI_API_KEY},body:JSON.stringify({contents:[{parts:[{text:'You are OTOM AI, a helpful assistant by OTOM. Answer clearly and warmly. User: '+msg}]}],generationConfig:{maxOutputTokens:800}})});
+ const r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,{method:'POST',headers:{'content-type':'application/json','x-goog-api-key':env.GEMINI_API_KEY},body:JSON.stringify({contents:[{parts:[{text:'You are OTOM AI, a helpful assistant by OTOM. Answer clearly and warmly. User: '+msg}]}],generationConfig:{maxOutputTokens:500}})});
  if(!r.ok)throw new Error('gemini_'+r.status);const d=await r.json();
  return d.candidates?.[0]?.content?.parts?.map(p=>p.text).join('')||''}
 async function groq(env,msg){if(!env.GROQ_API_KEY)throw new Error('groq_unconfigured');
- const r=await fetch('https://api.groq.com/openai/v1/chat/completions',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+env.GROQ_API_KEY},body:JSON.stringify({model:env.GROQ_MODEL||'llama-3.1-8b-instant',messages:[{role:'user',content:msg}],max_tokens:800})});
+ const r=await fetch('https://api.groq.com/openai/v1/chat/completions',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+env.GROQ_API_KEY},body:JSON.stringify({model:env.GROQ_MODEL||'llama-3.1-8b-instant',messages:[{role:'user',content:msg}],max_tokens:500})});
  if(!r.ok)throw new Error('groq_'+r.status);return (await r.json()).choices?.[0]?.message?.content||''}
-async function workersai(env,msg){if(!env.AI)throw new Error('workersai_unconfigured');const d=await env.AI.run(env.WORKERS_AI_MODEL||'@cf/meta/llama-3.1-8b-instruct',{messages:[{role:'system',content:'You are OTOM AI by OTOM.'},{role:'user',content:msg}],max_tokens:800});return d.response||''}
-async function openaiCompat(url,key,model,msg,label){if(!key)throw new Error(label+'_unconfigured');const r=await fetch(url,{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+key},body:JSON.stringify({model,messages:[{role:'system',content:'You are OTOM AI by OTOM.'},{role:'user',content:msg}],max_tokens:800})});if(!r.ok)throw new Error(label+'_'+r.status);const d=await r.json();return d.choices?.[0]?.message?.content||''}
+async function workersai(env,msg){if(!env.AI)throw new Error('workersai_unconfigured');const d=await env.AI.run(env.WORKERS_AI_MODEL||'@cf/meta/llama-3.1-8b-instruct',{messages:[{role:'system',content:'You are OTOM AI by OTOM.'},{role:'user',content:msg}],max_tokens:500});return d.response||''}
+async function openaiCompat(url,key,model,msg,label){if(!key)throw new Error(label+'_unconfigured');const r=await fetch(url,{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+key},body:JSON.stringify({model,messages:[{role:'system',content:'You are OTOM AI by OTOM.'},{role:'user',content:msg}],max_tokens:500})});if(!r.ok)throw new Error(label+'_'+r.status);const d=await r.json();return d.choices?.[0]?.message?.content||''}
 const openrouter=(env,msg)=>openaiCompat('https://openrouter.ai/api/v1/chat/completions',env.OPENROUTER_API_KEY,env.OPENROUTER_MODEL||'meta-llama/llama-3.3-70b-instruct:free',msg,'openrouter');
 const cerebras=(env,msg)=>openaiCompat('https://api.cerebras.ai/v1/chat/completions',env.CEREBRAS_API_KEY,env.CEREBRAS_MODEL||'llama-3.3-70b',msg,'cerebras');
 const mistral=(env,msg)=>openaiCompat('https://api.mistral.ai/v1/chat/completions',env.MISTRAL_API_KEY,env.MISTRAL_MODEL||'mistral-small-latest',msg,'mistral');
@@ -63,9 +63,7 @@ export default{async fetch(req,env){const url=new URL(req.url); if(!url.pathname
    if(du.n>=30)return json({error:'Daily free beta limit reached (30/day)'},429);
    if(mu.n>=3)return json({error:'Too fast — max 3 requests/minute'},429);
    if(gu.n>=100)return json({error:'Beta daily capacity reached, try tomorrow'},429);
-   let reply,provider='gemini';const chain=[['gemini',gemini],['groq',groq],['workers-ai',workersai],['openrouter',openrouter],['cerebras',cerebras],['mistral',mistral]];let errs=[];
-   for(const [name,fn] of chain){try{reply=await fn(env,msg);provider=name;break}catch(e){errs.push(name+':'+e.message);if(name==='gemini'){await new Promise(r=>setTimeout(r,1200));try{reply=await gemini(env,msg);provider='gemini';break}catch(e2){errs.push('gemini-retry:'+e2.message)}}}}
-   if(!reply)return json({error:'AI unavailable: '+errs.join(' / ')},503)
+   let reply,provider;try{const r=await Promise.any([['groq',groq],['workers-ai',workersai],['gemini',gemini]].map(async([n,f])=>({n,t:await f(env,msg)})));reply=r.t;provider=r.n}catch(e){try{reply=await openrouter(env,msg);provider='openrouter'}catch(e2){return json({error:'AI unavailable, try again'},503)}}
    await env.DB.prepare('INSERT INTO usage(user_id,day,minute,count) VALUES(?,?,?,1) ON CONFLICT(user_id,day,minute) DO UPDATE SET count=count+1').bind(u.id,day,min).run();
    let cid=b.conversationId?Number(b.conversationId):null; if(cid){const c=await env.DB.prepare('SELECT id FROM conversations WHERE id=? AND user_id=?').bind(cid,u.id).first(); if(!c)cid=null} if(!cid){const r=await env.DB.prepare('INSERT INTO conversations(user_id,title) VALUES(?,?)').bind(u.id,msg.slice(0,42)).run();cid=r.meta.last_row_id}
    await env.DB.prepare('INSERT INTO messages(conversation_id,role,content) VALUES(?,?,?)').bind(cid,'user',msg).run();
